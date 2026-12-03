@@ -978,8 +978,16 @@ function Container:_Row(height, text, opts)
     return row, right, label, hit
 end
 
-local function FinishObject(obj, row)
+local function FinishObject(obj, row, opts)
     obj.Row = row
+    if opts and opts.Tooltip then obj.TooltipHandle = Library:AddTooltip(row, opts.Tooltip) end
+    function obj:SetTooltip(text)
+        if self.TooltipHandle then
+            self.TooltipHandle:SetText(text)
+        else
+            self.TooltipHandle = Library:AddTooltip(row, text)
+        end
+    end
     function obj:SetVisible(v) row.Visible = v and true or false end
     function obj:OnChanged(fn) table.insert(self._cb, fn) end
     function obj:GetValue() return self.Value end
@@ -1056,7 +1064,7 @@ end
 -- Toggle --------------------------------------------------------------------
 function Container:AddToggle(idx, opts)
     idx, opts = Args(idx, opts)
-    local obj = { Type = "Toggle", Value = opts.Default == true, Callback = opts.Callback, _cb = {} }
+    local obj = { Type = "Toggle", Value = opts.Default == true, Callback = opts.Callback, _cb = {}, _watch = {} }
     local row, right, _, hit = self:_Row(26, opts.Text or idx or "Toggle", { Hit = true })
 
     local hovered = false
@@ -1104,6 +1112,7 @@ function Container:AddToggle(idx, opts)
         if v == self.Value then return end
         self.Value = v
         Apply(true)
+        for _, w in ipairs(self._watch) do Safe(w, v) end
         if not silent then Fire(self, v) end
     end
 
@@ -1122,7 +1131,7 @@ function Container:AddToggle(idx, opts)
 
     AttachAddons(obj, right)
     RegisterOption(idx, obj)
-    return FinishObject(obj, row)
+    return FinishObject(obj, row, opts)
 end
 
 -- Button --------------------------------------------------------------------
@@ -1162,7 +1171,7 @@ function Container:AddButton(idx, opts)
 
     function obj:SetText(t) btn.Text = t end
     RegisterOption(type(idx) == "string" and idx or nil, obj)
-    return FinishObject(obj, row)
+    return FinishObject(obj, row, opts)
 end
 
 -- Slider --------------------------------------------------------------------
@@ -1251,7 +1260,7 @@ function Container:AddSlider(idx, opts)
     valueLbl.Text = Display(obj.Value)
 
     RegisterOption(idx, obj)
-    return FinishObject(obj, row)
+    return FinishObject(obj, row, opts)
 end
 
 -- Dropdown ------------------------------------------------------------------
@@ -1442,7 +1451,7 @@ function Container:AddDropdown(idx, opts)
 
     Rebuild()
     RegisterOption(idx, obj)
-    return FinishObject(obj, row)
+    return FinishObject(obj, row, opts)
 end
 
 -- Input ---------------------------------------------------------------------
@@ -1504,7 +1513,7 @@ function Container:AddInput(idx, opts)
     end
 
     RegisterOption(idx, obj)
-    return FinishObject(obj, row)
+    return FinishObject(obj, row, opts)
 end
 
 -- KeyPicker / ColorPicker standalone ----------------------------------------
@@ -1512,19 +1521,126 @@ function Container:AddKeyPicker(idx, opts)
     idx, opts = Args(idx, opts)
     local row, right = self:_Row(26, opts.Text or idx or "Tecla de atalho")
     local kp = BuildKeyPicker(right, idx, opts, nil)
-    return FinishObject(kp, row)
+    return FinishObject(kp, row, opts)
 end
 
 function Container:AddColorPicker(idx, opts)
     idx, opts = Args(idx, opts)
     local row, right = self:_Row(26, opts.Text or idx or "Cor")
     local cp = BuildColorPicker(right, idx, opts)
-    return FinishObject(cp, row)
+    return FinishObject(cp, row, opts)
 end
 
 --------------------------------------------------------------------------------
 -- Boxes: Groupbox e Tabbox
 --------------------------------------------------------------------------------
+-- Dependency Box ------------------------------------------------------------
+-- Caixa invisível por padrão; aparece (fade + scale) quando todas as
+-- dependências estão satisfeitas. Aceita Toggles ou pares { Toggle, valorEsperado }.
+function Container:AddDependencyBox()
+    self._order = (self._order or 0) + 1
+    local wrapper = New("Frame", {
+        Name = "DependencyBox",
+        BackgroundTransparency = 1,
+        Visible = false,
+        Size = UDim2.new(1, 0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        LayoutOrder = self._order,
+        Parent = self.Container,
+    })
+    -- CanvasGroup (para o fade) com folga lateral de 8px, assim o knob do
+    -- slider e os contornos não são cortados pelo clip do grupo
+    local group = New("CanvasGroup", {
+        Name = "Group",
+        BackgroundTransparency = 1,
+        GroupTransparency = 1,
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.fromScale(0.5, 0),
+        Size = UDim2.new(1, 16, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.Y,
+        Parent = wrapper,
+    })
+    Pad(group, 8, 0, 8, 0)
+    List(group, 8)
+    local scale = Instance.new("UIScale")
+    scale.Scale = 0.96
+    scale.Parent = group
+
+    local dep = setmetatable({
+        Container = group,
+        Tab = self.Tab,
+        Wrapper = wrapper,
+        Shown = false,
+        Dependencies = {},
+        _order = 0,
+        _gen = 0,
+    }, Container)
+
+    local token = 0
+    local function Present(v, instant)
+        if dep.Shown == v and not instant then return end
+        dep.Shown = v
+        token = token + 1
+        local my = token
+        if v then
+            wrapper.Visible = true
+            if instant then
+                group.GroupTransparency = 0
+                scale.Scale = 1
+            else
+                Tween(group, TI.Normal, { GroupTransparency = 0 })
+                Tween(scale, TI.Slow, { Scale = 1 })
+            end
+        else
+            if instant then
+                group.GroupTransparency = 1
+                scale.Scale = 0.96
+                wrapper.Visible = false
+            else
+                Tween(group, TI.Fast, { GroupTransparency = 1 })
+                Tween(scale, TI.Fast, { Scale = 0.96 })
+                task.delay(0.16, function()
+                    if token == my and not dep.Shown then wrapper.Visible = false end
+                end)
+            end
+        end
+    end
+
+    function dep:SetupDependencies(deps)
+        self.Dependencies = deps or {}
+        self._gen = self._gen + 1
+        local gen = self._gen
+
+        local function Evaluate(instant)
+            if self._gen ~= gen then return end
+            local ok = true
+            for _, d in ipairs(self.Dependencies) do
+                local obj, want = d, true
+                if d.Type == nil and d[1] ~= nil then
+                    obj = d[1]
+                    if d[2] ~= nil then want = d[2] end
+                end
+                if obj.Value ~= want then ok = false end
+            end
+            Present(ok, instant)
+        end
+
+        for _, d in ipairs(self.Dependencies) do
+            local obj = (d.Type == nil and d[1] ~= nil) and d[1] or d
+            if obj._watch then
+                table.insert(obj._watch, function() Evaluate(false) end)
+            elseif obj.OnChanged then
+                obj:OnChanged(function() Evaluate(false) end)
+            end
+        end
+        Evaluate(true)
+        return self
+    end
+
+    function dep:Destroy() wrapper:Destroy() end
+    return dep
+end
+
 local function CreateBoxWrapper(column, order)
     local wrapper = New("Frame", {
         Name = "BoxWrapper",
@@ -1647,16 +1763,172 @@ function Tab:_AddGroupbox(column, name, icon)
         end
     end
     function gb:SetTitle(t) title.Text = t end
-    function gb:SetVisible(v)
-        wrapper.Visible = v and true or false
-        self.Tab:UpdateColumnSizes()
-    end
-    function gb:Destroy()
-        wrapper:Destroy()
-        self.Tab:UpdateColumnSizes()
+    local tabRef = self
+    local window = self.Window
+    local floating, shell, floatConn, floatRecord = false, nil, nil, nil
+    local grab = Vector2.new(20, 16)
+    local suppressClick, dragged = false, false
+    local startPointer, lastPointer = Vector2.zero, Vector2.zero
+    local boxStroke = box:FindFirstChildOfClass("UIStroke")
+    gb._visible = true
+
+    -- Botão de encaixe (aparece só quando a groupbox está flutuando)
+    local dockBtn = New("TextButton", {
+        Name = "Dock",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(1, -44, 0.5, 0),
+        Size = UDim2.fromOffset(22, 22),
+        BackgroundTransparency = 1,
+        Visible = false,
+        Corner = 5,
+        Theme = { BackgroundColor3 = "Tertiary" },
+        Parent = header,
+    })
+    local dockIcon = MakeIcon(dockBtn, "x", 10, "Muted", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+    })
+    dockBtn.MouseEnter:Connect(function()
+        Tween(dockBtn, TI.Fast, { BackgroundTransparency = 0.3 })
+        TintIcon(dockIcon, Scheme.Text)
+    end)
+    dockBtn.MouseLeave:Connect(function()
+        Tween(dockBtn, TI.Fast, { BackgroundTransparency = 1 })
+        TintIcon(dockIcon, Scheme.Muted)
+    end)
+
+    local function SetDockHint(on)
+        if boxStroke then
+            Tween(boxStroke, TI.Fast, { Color = on and Scheme.Accent or Scheme.Outline })
+        end
     end
 
+    function gb:IsFloating() return floating end
+
+    function gb:SetVisible(v)
+        v = v and true or false
+        self._visible = v
+        if floating and shell then
+            shell.Visible = v and window.Visible
+        else
+            wrapper.Visible = v
+        end
+        tabRef:UpdateColumnSizes()
+    end
+
+    function gb:PopOut(pointer)
+        if floating then return end
+        floating = true
+        local ap, abs = box.AbsolutePosition, box.AbsoluteSize
+        local w = math.clamp(math.floor(Unscale(abs.X)), 220, 420)
+        local h = math.ceil(Unscale(abs.Y))
+        grab = Vector2.new(math.clamp(pointer.X - ap.X, 14, w - 14), math.clamp(pointer.Y - ap.Y, 8, 26))
+        Library._floatZ = (Library._floatZ or 1) + 1
+        shell = New("Frame", {
+            Name = "FloatingGroupbox",
+            BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(w, h),
+            Position = UDim2.fromOffset(pointer.X - grab.X, pointer.Y - grab.Y),
+            ZIndex = Library._floatZ,
+            Visible = window.Visible,
+            Parent = Layers.Float,
+        })
+        AddShadow(shell, 18, 0.45, 6)
+        box.Parent = shell
+        wrapper.Visible = false
+        dockBtn.Visible = true
+        title.Size = UDim2.new(1, -(ix + 60), 1, 0)
+        floatConn = box:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+            if shell then
+                shell.Size = UDim2.fromOffset(shell.Size.X.Offset, math.ceil(Unscale(box.AbsoluteSize.Y)))
+            end
+        end)
+        floatRecord = { Shell = shell, Gb = gb }
+        table.insert(window._floats, floatRecord)
+        Library:ClosePopups()
+        tabRef:UpdateColumnSizes()
+    end
+
+    function gb:Dock()
+        if not floating then return end
+        floating = false
+        if floatConn then
+            floatConn:Disconnect()
+            floatConn = nil
+        end
+        box.Parent = wrapper
+        wrapper.Visible = gb._visible
+        if shell then
+            shell:Destroy()
+            shell = nil
+        end
+        for i, r in ipairs(window._floats) do
+            if r == floatRecord then
+                table.remove(window._floats, i)
+                break
+            end
+        end
+        floatRecord = nil
+        dockBtn.Visible = false
+        title.Size = UDim2.new(1, -(ix + 34), 1, 0)
+        SetDockHint(false)
+        Library:ClosePopups()
+        tabRef:UpdateColumnSizes()
+    end
+
+    function gb:Destroy()
+        if floating then self:Dock() end
+        wrapper:Destroy()
+        tabRef:UpdateColumnSizes()
+    end
+
+    dockBtn.MouseButton1Click:Connect(function()
+        PlayClick()
+        gb:Dock()
+    end)
+
+    -- Arrastar o header: sair da janela vira float; soltar sobre a janela encaixa de volta
+    BindDrag(headBtn, function(input)
+        suppressClick, dragged = false, false
+        startPointer = PointerPos(input)
+        lastPointer = startPointer
+        if floating and shell then
+            Library._floatZ = (Library._floatZ or 1) + 1
+            shell.ZIndex = Library._floatZ
+        end
+    end, function(input)
+        local pt = PointerPos(input)
+        lastPointer = pt
+        local dist = (pt - startPointer).Magnitude
+        if dist >= 6 then
+            dragged = true
+            suppressClick = true
+        end
+        if not floating then
+            if dist < 14 then return end
+            gb:PopOut(pt)
+        end
+        if not shell then return end
+        local vp = Viewport()
+        local w = shell.Size.X.Offset
+        shell.Position = UDim2.fromOffset(
+            math.clamp(pt.X - grab.X, 60 - w, vp.X - 60),
+            math.clamp(pt.Y - grab.Y, 0, vp.Y - 40)
+        )
+        SetDockHint(window.Visible and PointInside(window.Holder, pt))
+    end, function()
+        if floating and dragged and window.Visible and PointInside(window.Holder, lastPointer) then
+            gb:Dock()
+        else
+            SetDockHint(false)
+        end
+    end, true)
+
     headBtn.MouseButton1Click:Connect(function()
+        if suppressClick then
+            suppressClick = false
+            return
+        end
         PlayClick()
         gb:SetCollapsed(not gb.Collapsed)
     end)
@@ -2071,36 +2343,145 @@ end
 --------------------------------------------------------------------------------
 -- Janela
 --------------------------------------------------------------------------------
--- Tooltip simples para os botões de ícone da sidebar
+-- Tooltips: (1) ancorado ao lado de um alvo (usado pela sidebar, via
+-- ShowTooltip/HideTooltip) e (2) seguindo o mouse (Library:AddTooltip).
 local TooltipFrame = New("Frame", {
     Name = "Tooltip",
     Visible = false,
-    AnchorPoint = Vector2.new(0, 0.5),
-    AutomaticSize = Enum.AutomaticSize.X,
-    Size = UDim2.fromOffset(0, 26),
+    BackgroundTransparency = 1,
+    Size = UDim2.fromOffset(100, 26),
+    Parent = Layers.Cursor,
+})
+AddShadow(TooltipFrame, 12, 0.5, 3)
+local TooltipBox = New("Frame", {
+    Name = "Box",
+    Size = UDim2.fromScale(1, 1),
     Corner = 5,
     Stroke = "Outline",
-    Theme = { BackgroundColor3 = "Secondary" },
-    Parent = Layers.Float,
-})
-local TooltipLabel = New("TextLabel", {
-    AutomaticSize = Enum.AutomaticSize.X,
-    Size = UDim2.fromOffset(0, 26),
-    TextSize = 12,
+    Theme = { BackgroundColor3 = "Background" },
     Parent = TooltipFrame,
 })
-Pad(TooltipLabel, 8, 0, 8, 0)
+local TooltipLabel = New("TextLabel", {
+    Position = UDim2.fromOffset(8, 0),
+    Size = UDim2.new(1, -16, 1, 0),
+    TextSize = 12,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Theme = { TextColor3 = "Muted" },
+    Parent = TooltipBox,
+})
+
+local tipPollShown = false
+
+local function SizeTooltip(text)
+    text = tostring(text)
+    TooltipLabel.Text = text
+    local ok, v = pcall(function()
+        return TextService:GetTextSize(text, 12, Scheme.Font, Vector2.new(224, 1000))
+    end)
+    local tw, th = 100, 14
+    if ok and v then tw, th = v.X, v.Y end
+    TooltipFrame.Size = UDim2.fromOffset(math.ceil(tw) + 18, math.ceil(th) + 12)
+end
 
 local function ShowTooltip(target, text)
+    tipPollShown = false
+    SizeTooltip(text)
     local ap, as = target.AbsolutePosition, target.AbsoluteSize
-    TooltipLabel.Text = tostring(text)
+    TooltipFrame.AnchorPoint = Vector2.new(0, 0.5)
     TooltipFrame.Position = UDim2.fromOffset(ap.X + as.X + 8, ap.Y + as.Y / 2)
     TooltipFrame.Visible = true
 end
 
 local function HideTooltip()
     TooltipFrame.Visible = false
+    tipPollShown = false
 end
+
+local TipTargets = setmetatable({}, { __mode = "k" })
+local tipCurrent, tipHover = nil, 0
+
+local function Hoverable(inst, m)
+    if not PointInside(inst, m) then return false end
+    local p = inst
+    while p and p ~= Gui do
+        if p:IsA("GuiObject") then
+            if not p.Visible then return false end
+            if p ~= inst and (p.ClipsDescendants or p:IsA("ScrollingFrame") or p:IsA("CanvasGroup"))
+                and not PointInside(p, m) then
+                return false
+            end
+        end
+        p = p.Parent
+    end
+    return p == Gui
+end
+
+local function PlaceTooltip(m)
+    local vp = Viewport()
+    local w, h = TooltipFrame.Size.X.Offset, TooltipFrame.Size.Y.Offset
+    local x = math.max(6, math.min(m.X + 14, vp.X - w - 6))
+    local y = m.Y + 20
+    if y + h > vp.Y - 6 then y = m.Y - h - 10 end
+    TooltipFrame.Position = UDim2.fromOffset(x, math.max(6, y))
+end
+
+-- Library:AddTooltip(instância, texto) -> { SetText, Destroy }
+function Library:AddTooltip(inst, text)
+    local entry = { Text = text }
+    TipTargets[inst] = entry
+    local handle = {}
+    function handle:SetText(t) entry.Text = t end
+    function handle:Destroy() TipTargets[inst] = nil end
+    return handle
+end
+
+-- Detecção por posição do mouse (não depende de MouseEnter/Leave, que falha
+-- quando um filho "Active" cobre o alvo). Uma única conexão para todos.
+Global(RunService.RenderStepped, function(dt)
+    if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then return end
+    if next(TipTargets) == nil and not tipPollShown then return end
+    local m = UserInputService:GetMouseLocation()
+
+    local blocked = Layers.Overlay:FindFirstChild("Dialog") ~= nil
+    if not blocked then
+        for pop in pairs(Library.OpenPopups) do
+            if PointInside(pop.Holder, m) then blocked = true end
+        end
+    end
+
+    local found, foundArea
+    if not blocked then
+        for inst, entry in pairs(TipTargets) do
+            if entry.Text and entry.Text ~= "" and Hoverable(inst, m) then
+                local sz = inst.AbsoluteSize
+                local area = sz.X * sz.Y
+                if not foundArea or area < foundArea then -- o alvo mais interno vence
+                    found, foundArea = entry, area
+                end
+            end
+        end
+    end
+
+    if found ~= tipCurrent then
+        tipCurrent, tipHover = found, 0
+        if tipPollShown then HideTooltip() end
+    end
+    if found then
+        tipHover = tipHover + dt
+        if tipHover >= 0.35 then
+            if not tipPollShown then
+                tipPollShown = true
+                SizeTooltip(found.Text)
+                TooltipFrame.AnchorPoint = Vector2.new(0, 0)
+                TooltipFrame.Visible = true
+            elseif TooltipLabel.Text ~= tostring(found.Text) then
+                SizeTooltip(found.Text)
+            end
+            PlaceTooltip(m)
+        end
+    end
+end)
 
 local Window = {}
 Window.__index = Window
@@ -2111,6 +2492,9 @@ function Window:SetVisible(v)
     self.Visible = v
     Library:ClosePopups()
     HideTooltip()
+    for _, f in ipairs(self._floats) do
+        f.Shell.Visible = v and f.Gb._visible
+    end
     self._token = (self._token or 0) + 1
     local token = self._token
     if v then
@@ -2333,6 +2717,8 @@ function Window:Destroy()
         end
     end
     if self._statsConn then self._statsConn:Disconnect() end
+    for _, f in ipairs(self._floats) do f.Shell:Destroy() end
+    self._floats = {}
     if self._mobileButton then self._mobileButton:Destroy() end
     self.Holder:Destroy()
     UpdateCursor()
@@ -2350,6 +2736,7 @@ function Library:CreateWindow(opts)
 
     local window = setmetatable({
         TitleText = opts.Title or "BondHub",
+        _floats = {},
         Tabs = {},
         Visible = false,
         Size = size,
