@@ -3108,6 +3108,7 @@ function Library:CreateWindow(opts)
             logoImage.Image = ImageId
         end
     end
+    
     return window
 end
 
