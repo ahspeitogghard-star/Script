@@ -2811,12 +2811,12 @@ function Library:CreateWindow(opts)
         Theme = { BackgroundColor3 = "Accent" },
         Parent = sidebar,
     })
-    New("TextLabel", {
-        Text = "B",
-        Font = Scheme.FontBold,
-        TextSize = 15,
+    local logoImage = New("ImageLabel", {
+        Name = "LogoImage",
+        BackgroundTransparency = 1,
         Size = UDim2.fromScale(1, 1),
-        TextColor3 = Color3.new(1, 1, 1),
+        ScaleType = Enum.ScaleType.Fit,
+        Image = "",
         Parent = logo,
     })
 
@@ -3099,6 +3099,15 @@ function Library:CreateWindow(opts)
 
     table.insert(Library.Windows, window)
     window:SetVisible(true)
+
+    function window:SetLogo(ImageId)
+        if not logoImage then return end
+        if tonumber(ImageId) then
+            logoImage.Image = "rbxassetid://" .. tostring(ImageId)
+        elseif type(ImageId) == "string" then
+            logoImage.Image = ImageId
+        end
+    end
     return window
 end
 
