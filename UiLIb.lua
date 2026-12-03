@@ -3097,9 +3097,7 @@ function Library:CreateWindow(opts)
         window._mobileButton = fb
     end
 
-    table.insert(Library.Windows, window)
-    window:SetVisible(true)
-
+        -- Define a função SetLogo ANTES de mostrar a janela
     function window:SetLogo(ImageId)
         if not logoImage then return end
         if tonumber(ImageId) then
@@ -3108,7 +3106,11 @@ function Library:CreateWindow(opts)
             logoImage.Image = ImageId
         end
     end
-    
+
+    -- Agora sim, adiciona na lista e mostra
+    table.insert(Library.Windows, window)
+    window:SetVisible(true)
+
     return window
 end
 
