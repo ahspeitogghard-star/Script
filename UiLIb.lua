@@ -2811,10 +2811,21 @@ function Library:CreateWindow(opts)
         Theme = { BackgroundColor3 = "Accent" },
         Parent = sidebar,
     })
+    -- Letra de reserva: só aparece enquanto nenhuma imagem de logo estiver definida
+    local logoFallback = New("TextLabel", {
+        Name = "LogoFallback",
+        Text = "B",
+        Font = Scheme.FontBold,
+        TextSize = 15,
+        Size = UDim2.fromScale(1, 1),
+        TextColor3 = Color3.new(1, 1, 1),
+        Parent = logo,
+    })
     local logoImage = New("ImageLabel", {
         Name = "LogoImage",
-        BackgroundTransparency = 1,
-        Size = UDim2.fromScale(1, 1),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.new(1, -6, 1, -6),
         ScaleType = Enum.ScaleType.Fit,
         Image = "",
         Parent = logo,
@@ -3097,20 +3108,21 @@ function Library:CreateWindow(opts)
         window._mobileButton = fb
     end
 
-        -- Define a função SetLogo ANTES de mostrar a janela
+    -- Troca a imagem do logo: número, "rbxassetid://ID" ou nil/"" para voltar à letra
     function window:SetLogo(ImageId)
-        if not logoImage then return end
+        local img = ""
         if tonumber(ImageId) then
-            logoImage.Image = "rbxassetid://" .. tostring(ImageId)
+            img = "rbxassetid://" .. tostring(tonumber(ImageId))
         elseif type(ImageId) == "string" then
-            logoImage.Image = ImageId
+            img = ImageId
         end
+        logoImage.Image = img
+        logoFallback.Visible = (img == "")
     end
+    if opts.Logo then window:SetLogo(opts.Logo) end
 
-    -- Agora sim, adiciona na lista e mostra
     table.insert(Library.Windows, window)
     window:SetVisible(true)
-
     return window
 end
 
@@ -3243,3 +3255,4 @@ end
 
 env.BondHub = Library
 return Library
+
