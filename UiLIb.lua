@@ -2138,6 +2138,31 @@ function Window:AddTab(name, icon)
         },
         Parent = self._tabList,
     })
+    
+    -- ─────────────────────────────────────────────
+    -- CORREÇÃO: Se tiver ícone, esconde o texto nativo e cria um TextLabel
+    -- ─────────────────────────────────────────────
+    local customLabel
+    if icon then
+        btn.Text = "" -- Esconde o texto nativo do botão
+        
+        -- Cria o TextLabel manualmente, deslocado para a direita
+        customLabel = New("TextLabel", {
+            Name = "TabText",
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(38, 0), -- Deslocamento do ícone
+            Size = UDim2.new(1, -38, 1, 0),
+            Text = name,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Theme = {
+                TextColor3 = function() return tab.Active and Scheme.Text or Scheme.Muted end
+            },
+            Parent = btn,
+        })
+    else
+        Pad(btn, 16, 0, 8, 0) -- Padding normal sem ícone
+    end
+
     local bar = New("Frame", {
         Name = "Bar",
         AnchorPoint = Vector2.new(0, 0.5),
@@ -2147,14 +2172,15 @@ function Window:AddTab(name, icon)
         Theme = { BackgroundColor3 = "Accent" },
         Parent = btn,
     })
+    
     local ic
     if icon then
         ic = MakeIcon(btn, icon, 16, function() return tab.Active and Scheme.Accent or Scheme.Muted end, {
             AnchorPoint = Vector2.new(0, 0.5),
-            Position = UDim2.new(0, 14, 0.5, 0),
+            Position = UDim2.new(0, 12, 0.5, 0), -- Posição do ícone
         })
     end
-    Pad(btn, ic and 38 or 16, 0, 8, 0)
+    
     tab.Button, tab.Bar, tab.Icon = btn, bar, ic
 
     local hovered = false
@@ -2162,6 +2188,9 @@ function Window:AddTab(name, icon)
         local active = self.Active
         Tween(btn, TI.Normal, { BackgroundTransparency = active and 0.25 or (hovered and 0.6 or 1) })
         Tween(btn, TI.Normal, { TextColor3 = active and Scheme.Text or Scheme.Muted })
+        if customLabel then
+            Tween(customLabel, TI.Normal, { TextColor3 = active and Scheme.Text or Scheme.Muted })
+        end
         Tween(bar, active and TI.Spring or TI.Fast, { Size = UDim2.fromOffset(3, active and 16 or 0) })
         TintIcon(ic, active and Scheme.Accent or Scheme.Muted)
     end
@@ -2178,7 +2207,7 @@ function Window:AddTab(name, icon)
         window:SelectTab(tab)
     end)
 
-    -- Página (ScrollingFrame com duas colunas)
+    -- Página (ScrollingFrame com duas colunas) e o resto continua igual...
     local page = New("ScrollingFrame", {
         Name = "Page_" .. tostring(name),
         Visible = false,
