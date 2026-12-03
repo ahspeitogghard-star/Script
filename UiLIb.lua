@@ -41,6 +41,7 @@ local RunService = Service("RunService")
 local Players = Service("Players")
 local GuiService = Service("GuiService")
 local TextService = Service("TextService")
+local Stats = Service("Stats")
 
 --------------------------------------------------------------------------------
 -- Tabela principal e tema
@@ -63,12 +64,12 @@ local Library = {
 }
 
 local Scheme = {
-    Background = Color3.fromRGB(15, 15, 15),    -- #0f0f0f
+    Background = Color3.fromRGB(10, 10, 12),
     Main = Color3.fromRGB(25, 25, 25),          -- #191919
     Secondary = Color3.fromRGB(34, 34, 34),
     Tertiary = Color3.fromRGB(46, 46, 46),
     Outline = Color3.fromRGB(48, 48, 48),
-    Accent = Color3.fromRGB(125, 85, 255),      -- #7d55ff
+    Accent = Color3.fromRGB(90, 123, 255),
     Text = Color3.fromRGB(255, 255, 255),
     Muted = Color3.fromRGB(150, 150, 160),
     Success = Color3.fromRGB(80, 200, 120),
@@ -2070,6 +2071,37 @@ end
 --------------------------------------------------------------------------------
 -- Janela
 --------------------------------------------------------------------------------
+-- Tooltip simples para os botões de ícone da sidebar
+local TooltipFrame = New("Frame", {
+    Name = "Tooltip",
+    Visible = false,
+    AnchorPoint = Vector2.new(0, 0.5),
+    AutomaticSize = Enum.AutomaticSize.X,
+    Size = UDim2.fromOffset(0, 26),
+    Corner = 5,
+    Stroke = "Outline",
+    Theme = { BackgroundColor3 = "Secondary" },
+    Parent = Layers.Float,
+})
+local TooltipLabel = New("TextLabel", {
+    AutomaticSize = Enum.AutomaticSize.X,
+    Size = UDim2.fromOffset(0, 26),
+    TextSize = 12,
+    Parent = TooltipFrame,
+})
+Pad(TooltipLabel, 8, 0, 8, 0)
+
+local function ShowTooltip(target, text)
+    local ap, as = target.AbsolutePosition, target.AbsoluteSize
+    TooltipLabel.Text = tostring(text)
+    TooltipFrame.Position = UDim2.fromOffset(ap.X + as.X + 8, ap.Y + as.Y / 2)
+    TooltipFrame.Visible = true
+end
+
+local function HideTooltip()
+    TooltipFrame.Visible = false
+end
+
 local Window = {}
 Window.__index = Window
 
@@ -2078,6 +2110,7 @@ function Window:SetVisible(v)
     if self.Visible == v then return end
     self.Visible = v
     Library:ClosePopups()
+    HideTooltip()
     self._token = (self._token or 0) + 1
     local token = self._token
     if v then
@@ -2128,9 +2161,9 @@ function Window:SelectTab(tab)
     end
     self.ActiveTab = tab
     tab.Active = true
-    tab.Page.Position = UDim2.fromOffset(0, 10)
+    tab.Page.Position = UDim2.fromOffset(0, 60)
     tab.Page.Visible = true
-    Tween(tab.Page, TI.Slow, { Position = UDim2.fromOffset(0, 0) })
+    Tween(tab.Page, TI.Slow, { Position = UDim2.fromOffset(0, 50) })
     tab:_Visual()
 end
 
@@ -2141,23 +2174,12 @@ function Window:AddTab(name, icon)
     local btn = New("TextButton", {
         Name = "Tab_" .. tostring(name),
         LayoutOrder = #self.Tabs + 1,
-        Size = UDim2.new(1, 0, 0, 32),
+        Size = UDim2.new(1, 0, 0, 44),
         Text = "",
         BackgroundTransparency = 1,
         Corner = 6,
-        Theme = { BackgroundColor3 = "Secondary" },
+        Theme = { BackgroundColor3 = "Tertiary" },
         Parent = self._tabList,
-    })
-    -- Rótulo separado: UIPadding no botão deslocaria também o ícone e a barra
-    local label = New("TextLabel", {
-        Name = "TabLabel",
-        Position = UDim2.fromOffset(icon and 38 or 16, 0),
-        Size = UDim2.new(1, icon and -46 or -24, 1, 0),
-        Text = name,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        Theme = { TextColor3 = function() return tab.Active and Scheme.Text or Scheme.Muted end },
-        Parent = btn,
     })
     local bar = New("Frame", {
         Name = "Bar",
@@ -2168,30 +2190,45 @@ function Window:AddTab(name, icon)
         Theme = { BackgroundColor3 = "Accent" },
         Parent = btn,
     })
-    local ic
-    if icon then
-        ic = MakeIcon(btn, icon, 16, function() return tab.Active and Scheme.Accent or Scheme.Muted end, {
-            AnchorPoint = Vector2.new(0, 0.5),
-            Position = UDim2.new(0, 14, 0.5, 0),
+
+    local function iconColor() return tab.Active and Scheme.Text or Scheme.Muted end
+    local ic = icon and MakeIcon(btn, icon, 24, iconColor, {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+    }) or nil
+    local glyph
+    if not ic then
+        -- Sem ícone válido: mostra a inicial do nome para a aba não ficar invisível
+        glyph = New("TextLabel", {
+            Name = "Glyph",
+            Text = string.upper(string.sub(tostring(name), 1, 1)),
+            Font = Scheme.FontBold,
+            TextSize = 16,
+            Size = UDim2.fromScale(1, 1),
+            Theme = { TextColor3 = iconColor },
+            Parent = btn,
         })
     end
-    tab.Button, tab.Bar, tab.Icon, tab.Label = btn, bar, ic, label
+    tab.Button, tab.Bar, tab.Icon, tab.Glyph = btn, bar, ic, glyph
 
     local hovered = false
     function tab:_Visual()
         local active = self.Active
-        Tween(btn, TI.Normal, { BackgroundTransparency = active and 0.25 or (hovered and 0.6 or 1) })
-        Tween(label, TI.Normal, { TextColor3 = active and Scheme.Text or Scheme.Muted })
-        Tween(bar, active and TI.Spring or TI.Fast, { Size = UDim2.fromOffset(3, active and 16 or 0) })
-        TintIcon(ic, active and Scheme.Accent or Scheme.Muted)
+        Tween(btn, TI.Normal, { BackgroundTransparency = active and 0.8 or (hovered and 0.9 or 1) })
+        Tween(bar, active and TI.Spring or TI.Fast, { Size = UDim2.fromOffset(3, active and 18 or 0) })
+        local color = active and Color3.new(1, 1, 1) or Color3.fromRGB(150, 150, 160)
+        TintIcon(ic, color)
+        if glyph then Tween(glyph, TI.Normal, { TextColor3 = color }) end
     end
     btn.MouseEnter:Connect(function()
         hovered = true
-        if not tab.Active then Tween(btn, TI.Fast, { BackgroundTransparency = 0.6 }) end
+        if not tab.Active then Tween(btn, TI.Fast, { BackgroundTransparency = 0.9 }) end
+        ShowTooltip(btn, name)
     end)
     btn.MouseLeave:Connect(function()
         hovered = false
         if not tab.Active then Tween(btn, TI.Fast, { BackgroundTransparency = 1 }) end
+        HideTooltip()
     end)
     btn.MouseButton1Click:Connect(function()
         PlayClick()
@@ -2202,7 +2239,8 @@ function Window:AddTab(name, icon)
     local page = New("ScrollingFrame", {
         Name = "Page_" .. tostring(name),
         Visible = false,
-        Size = UDim2.fromScale(1, 1),
+        Position = UDim2.fromOffset(0, 50),
+        Size = UDim2.new(1, 0, 1, -50),
         CanvasSize = UDim2.new(),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         ScrollingDirection = Enum.ScrollingDirection.Y,
@@ -2285,7 +2323,7 @@ function Window:AddTab(name, icon)
     return tab
 end
 
-function Window:SetTitle(t) self._title.Text = t end
+function Window:SetTitle(t) self.TitleText = t end
 
 function Window:Destroy()
     for i, w in ipairs(Library.Windows) do
@@ -2294,6 +2332,7 @@ function Window:Destroy()
             break
         end
     end
+    if self._statsConn then self._statsConn:Disconnect() end
     if self._mobileButton then self._mobileButton:Destroy() end
     self.Holder:Destroy()
     UpdateCursor()
@@ -2303,13 +2342,14 @@ function Library:CreateWindow(opts)
     opts = opts or {}
     local vp = Viewport()
     local small = vp.X < 700
-    local sidebarW = opts.SidebarWidth or (small and 124 or 160)
+    local sidebarW = opts.SidebarWidth or 56
 
     local size = opts.Size or Vector2.new(640, 440)
     if typeof(size) == "UDim2" then size = Vector2.new(size.X.Offset, size.Y.Offset) end
     size = Vector2.new(math.min(size.X, vp.X - 24), math.min(size.Y, vp.Y - 24))
 
     local window = setmetatable({
+        TitleText = opts.Title or "BondHub",
         Tabs = {},
         Visible = false,
         Size = size,
@@ -2356,10 +2396,73 @@ function Library:CreateWindow(opts)
     window.Holder, window.Scale, window.Shadow, window.Main = holder, scale, shadow, main
     window.BorderStroke = borderStroke
 
-    -- Barra de título
+    -- Sidebar de ícones (altura total da janela)
+    local sidebar = New("Frame", {
+        Name = "Sidebar",
+        Size = UDim2.new(0, sidebarW, 1, 0),
+        Theme = { BackgroundColor3 = "Main" },
+        Parent = main,
+    })
+    New("Frame", {
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.fromScale(1, 0),
+        Size = UDim2.new(0, 1, 1, 0),
+        Theme = { BackgroundColor3 = "Outline" },
+        Parent = sidebar,
+    })
+    local sidebarDrag = New("TextButton", {
+        Name = "DragArea",
+        Size = UDim2.new(1, 0, 0, 50),
+        Parent = sidebar,
+    })
+    local logo = New("Frame", {
+        Name = "Logo",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, 0, 25),
+        Size = UDim2.fromOffset(28, 28),
+        Corner = 8,
+        Theme = { BackgroundColor3 = "Accent" },
+        Parent = sidebar,
+    })
+    New("TextLabel", {
+        Text = "B",
+        Font = Scheme.FontBold,
+        TextSize = 15,
+        Size = UDim2.fromScale(1, 1),
+        TextColor3 = Color3.new(1, 1, 1),
+        Parent = logo,
+    })
+
+    local tabList = New("ScrollingFrame", {
+        Name = "Tabs",
+        Position = UDim2.fromOffset(0, 56),
+        Size = UDim2.new(1, 0, 1, -56),
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ScrollBarThickness = 0,
+        ElasticBehavior = Enum.ElasticBehavior.Never,
+        Parent = sidebar,
+    })
+    Pad(tabList, 6, 2, 6, 8)
+    List(tabList, 4)
+    window._tabList = tabList
+
+    -- Área de conteúdo (páginas começam em y = 50, abaixo da topbar)
+    local content = New("Frame", {
+        Name = "Content",
+        Position = UDim2.fromOffset(sidebarW, 0),
+        Size = UDim2.new(1, -sidebarW, 1, 0),
+        ClipsDescendants = true,
+        Theme = { BackgroundColor3 = "Background" },
+        Parent = main,
+    })
+    window._content = content
+
+    -- Topbar: pesquisa centralizada, cards de FPS/PING e botão de fechar
     local titleBar = New("Frame", {
         Name = "TitleBar",
-        Size = UDim2.new(1, 0, 0, 40),
+        Position = UDim2.fromOffset(sidebarW, 0),
+        Size = UDim2.new(1, -sidebarW, 0, 50),
         Theme = { BackgroundColor3 = "Main" },
         Parent = main,
     })
@@ -2370,52 +2473,125 @@ function Library:CreateWindow(opts)
         Theme = { BackgroundColor3 = "Outline" },
         Parent = titleBar,
     })
-    local logo = New("Frame", {
-        Name = "Logo",
+
+    local searchBox = New("Frame", {
+        Name = "Search",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.new(0.3, 0, 0, 30),
+        Corner = 8,
+        Stroke = "Outline",
+        Theme = { BackgroundColor3 = "Secondary" },
+        Parent = titleBar,
+    })
+    local searchLimit = Instance.new("UISizeConstraint")
+    searchLimit.MinSize = Vector2.new(130, 30)
+    searchLimit.MaxSize = Vector2.new(320, 30)
+    searchLimit.Parent = searchBox
+    MakeIcon(searchBox, "search", 14, "Muted", {
         AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.new(0, 12, 0.5, 0),
-        Size = UDim2.fromOffset(24, 24),
-        Corner = 7,
-        Theme = { BackgroundColor3 = "Accent" },
-        Parent = titleBar,
+        Position = UDim2.new(0, 10, 0.5, 0),
     })
-    New("TextLabel", {
-        Text = "B",
-        Font = Scheme.FontBold,
-        TextSize = 14,
-        Size = UDim2.fromScale(1, 1),
-        TextColor3 = Color3.new(1, 1, 1),
-        Parent = logo,
+    local searchInput = New("TextBox", {
+        Name = "Input",
+        Position = UDim2.fromOffset(32, 0),
+        Size = UDim2.new(1, -38, 1, 0),
+        Text = "",
+        PlaceholderText = "Pesquisar...",
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ClipsDescendants = true,
+        Theme = { PlaceholderColor3 = "Muted" },
+        Parent = searchBox,
     })
-    local titleHolder = New("Frame", {
+    local searchStroke = searchBox:FindFirstChildOfClass("UIStroke")
+    searchInput.Focused:Connect(function() Tween(searchStroke, TI.Fast, { Color = Scheme.Accent }) end)
+    searchInput.FocusLost:Connect(function() Tween(searchStroke, TI.Normal, { Color = Scheme.Outline }) end)
+
+    searchInput:GetPropertyChangedSignal("Text"):Connect(function()
+        local q = searchInput.Text:lower()
+        for _, tab in ipairs(window.Tabs) do
+            local match = q == ""
+            if not match then
+                for _, str in ipairs(tab._search) do
+                    if str:find(q, 1, true) then
+                        match = true
+                        break
+                    end
+                end
+            end
+            tab.Button.Visible = match
+        end
+    end)
+
+    -- Cards de estatísticas
+    local statsHolder = New("Frame", {
+        Name = "Stats",
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(44, 0),
-        Size = UDim2.new(1, -90, 1, 0),
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -44, 0.5, 0),
+        Size = UDim2.fromOffset(130, 34),
         Parent = titleBar,
     })
-    local tl = List(titleHolder, 8, Enum.FillDirection.Horizontal)
-    tl.VerticalAlignment = Enum.VerticalAlignment.Center
-    window._title = New("TextLabel", {
-        Name = "Title",
-        Text = opts.Title or "BondHub",
-        Font = Scheme.FontBold,
-        TextSize = 15,
-        AutomaticSize = Enum.AutomaticSize.X,
-        Size = UDim2.fromOffset(0, 20),
-        LayoutOrder = 1,
-        Parent = titleHolder,
-    })
-    if opts.Subtitle ~= false then
-        New("TextLabel", {
-            Name = "Subtitle",
-            Text = opts.Subtitle or ("v" .. Library.Version),
-            TextSize = 12,
-            AutomaticSize = Enum.AutomaticSize.X,
-            Size = UDim2.fromOffset(0, 20),
-            LayoutOrder = 2,
-            Theme = { TextColor3 = "Muted" },
-            Parent = titleHolder,
+    List(statsHolder, 6, Enum.FillDirection.Horizontal)
+
+    local function StatCard(caption, order)
+        local card = New("Frame", {
+            Name = "Card_" .. caption,
+            LayoutOrder = order,
+            Size = UDim2.fromOffset(62, 34),
+            Corner = 6,
+            Stroke = "Outline",
+            Theme = { BackgroundColor3 = "Secondary" },
+            Parent = statsHolder,
         })
+        local value = New("TextLabel", {
+            Name = "Value",
+            Text = "--",
+            Font = Scheme.FontBold,
+            TextSize = 13,
+            Position = UDim2.fromOffset(0, 3),
+            Size = UDim2.new(1, 0, 0, 16),
+            Parent = card,
+        })
+        New("TextLabel", {
+            Name = "Caption",
+            Text = caption,
+            TextSize = 10,
+            Position = UDim2.fromOffset(0, 19),
+            Size = UDim2.new(1, 0, 0, 11),
+            Theme = { TextColor3 = "Muted" },
+            Parent = card,
+        })
+        return value
+    end
+    local fpsValue = StatCard("FPS", 1)
+    local pingValue = StatCard("PING", 2)
+
+    -- Em janelas estreitas os cards somem para não colidir com a pesquisa
+    local function UpdateTopbar()
+        statsHolder.Visible = Unscale(titleBar.AbsoluteSize.X) >= 540
+    end
+    titleBar:GetPropertyChangedSignal("AbsoluteSize"):Connect(UpdateTopbar)
+    task.defer(UpdateTopbar)
+
+    -- Atualiza FPS/PING a cada 0.5s (somente com a janela visível)
+    do
+        local acc, frames = 0, 0
+        window._statsConn = Global(RunService.RenderStepped, function(dt)
+            if not window.Visible then return end
+            acc = acc + dt
+            frames = frames + 1
+            if acc < 0.5 then return end
+            local okF, fps = pcall(function() return workspace:GetRealPhysicsFPS() end)
+            if not (okF and type(fps) == "number") then fps = frames / acc end
+            fpsValue.Text = tostring(math.floor(fps + 0.5))
+            local okP, ping = pcall(function()
+                return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+            end)
+            pingValue.Text = (okP and type(ping) == "number") and (math.floor(ping + 0.5) .. "ms") or "--"
+            acc, frames = 0, 0
+        end)
     end
 
     local closeBtn = New("TextButton", {
@@ -2443,98 +2619,6 @@ function Library:CreateWindow(opts)
     closeBtn.MouseButton1Click:Connect(function()
         PlayClick()
         window:SetVisible(false)
-    end)
-
-    -- Corpo: sidebar + conteúdo
-    local body = New("Frame", {
-        Name = "Body",
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(0, 40),
-        Size = UDim2.new(1, 0, 1, -40),
-        Parent = main,
-    })
-    local sidebar = New("Frame", {
-        Name = "Sidebar",
-        Size = UDim2.new(0, sidebarW, 1, 0),
-        Theme = { BackgroundColor3 = "Main" },
-        Parent = body,
-    })
-    New("Frame", {
-        AnchorPoint = Vector2.new(1, 0),
-        Position = UDim2.fromScale(1, 0),
-        Size = UDim2.new(0, 1, 1, 0),
-        Theme = { BackgroundColor3 = "Outline" },
-        Parent = sidebar,
-    })
-
-    local searchBox = New("Frame", {
-        Name = "Search",
-        Position = UDim2.fromOffset(8, 8),
-        Size = UDim2.new(1, -16, 0, 28),
-        Corner = 6,
-        Stroke = "Outline",
-        Theme = { BackgroundColor3 = "Secondary" },
-        Parent = sidebar,
-    })
-    MakeIcon(searchBox, "search", 13, "Muted", {
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.new(0, 8, 0.5, 0),
-    })
-    local searchInput = New("TextBox", {
-        Name = "Input",
-        Position = UDim2.fromOffset(28, 0),
-        Size = UDim2.new(1, -34, 1, 0),
-        Text = "",
-        PlaceholderText = "Pesquisar...",
-        TextSize = 12,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        ClipsDescendants = true,
-        Theme = { PlaceholderColor3 = "Muted" },
-        Parent = searchBox,
-    })
-    local searchStroke = searchBox:FindFirstChildOfClass("UIStroke")
-    searchInput.Focused:Connect(function() Tween(searchStroke, TI.Fast, { Color = Scheme.Accent }) end)
-    searchInput.FocusLost:Connect(function() Tween(searchStroke, TI.Normal, { Color = Scheme.Outline }) end)
-
-    local tabList = New("ScrollingFrame", {
-        Name = "Tabs",
-        Position = UDim2.fromOffset(0, 44),
-        Size = UDim2.new(1, 0, 1, -44),
-        CanvasSize = UDim2.new(),
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        ScrollBarThickness = 2,
-        ElasticBehavior = Enum.ElasticBehavior.Never,
-        Theme = { ScrollBarImageColor3 = "Accent" },
-        Parent = sidebar,
-    })
-    Pad(tabList, 8, 2, 8, 8)
-    List(tabList, 4)
-    window._tabList = tabList
-
-    local content = New("Frame", {
-        Name = "Content",
-        Position = UDim2.fromOffset(sidebarW, 0),
-        Size = UDim2.new(1, -sidebarW, 1, 0),
-        ClipsDescendants = true,
-        Theme = { BackgroundColor3 = "Background" },
-        Parent = body,
-    })
-    window._content = content
-
-    searchInput:GetPropertyChangedSignal("Text"):Connect(function()
-        local q = searchInput.Text:lower()
-        for _, tab in ipairs(window.Tabs) do
-            local match = q == ""
-            if not match then
-                for _, s in ipairs(tab._search) do
-                    if s:find(q, 1, true) then
-                        match = true
-                        break
-                    end
-                end
-            end
-            tab.Button.Visible = match
-        end
     end)
 
     -- Alça de redimensionamento (canto inferior direito)
@@ -2571,10 +2655,10 @@ function Library:CreateWindow(opts)
         end, nil, true)
     end
 
-    -- Arrastar pela barra de título
-    do
+    -- Arrastar pela topbar e pela área do logo
+    for _, handle in ipairs({ titleBar, sidebarDrag }) do
         local startPos
-        BindDrag(titleBar, function()
+        BindDrag(handle, function()
             startPos = holder.Position
         end, function(input, startInput)
             local d = input.Position - startInput
