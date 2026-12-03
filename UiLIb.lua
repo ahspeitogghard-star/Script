@@ -1646,13 +1646,20 @@ function Tab:_AddGroupbox(column, name, icon)
         end
     end
     function gb:SetTitle(t) title.Text = t end
-    function gb:SetVisible(v) wrapper.Visible = v and true or false end
-    function gb:Destroy() wrapper:Destroy() end
+    function gb:SetVisible(v)
+        wrapper.Visible = v and true or false
+        self.Tab:UpdateColumnSizes()
+    end
+    function gb:Destroy()
+        wrapper:Destroy()
+        self.Tab:UpdateColumnSizes()
+    end
 
     headBtn.MouseButton1Click:Connect(function()
         PlayClick()
         gb:SetCollapsed(not gb.Collapsed)
     end)
+    self:UpdateColumnSizes()
     return gb
 end
 
@@ -1735,8 +1742,15 @@ function Tab:_AddTabbox(column)
         if #self.Tabs == 1 then Select(t) end
         return t.Container
     end
-    function tabbox:SetVisible(v) wrapper.Visible = v and true or false end
-    function tabbox:Destroy() wrapper:Destroy() end
+    function tabbox:SetVisible(v)
+        wrapper.Visible = v and true or false
+        tab:UpdateColumnSizes()
+    end
+    function tabbox:Destroy()
+        wrapper:Destroy()
+        tab:UpdateColumnSizes()
+    end
+    self:UpdateColumnSizes()
     return tabbox
 end
 
@@ -2196,12 +2210,29 @@ function Window:AddTab(name, icon)
         Theme = { ScrollBarImageColor3 = "Accent" },
         Parent = self._content,
     })
-    Pad(page, 12, 12, 12, 16)
+    -- Margens explícitas (12px laterais/topo, 16px base) em vez de UIPadding
+    local pageLayout = List(page, 0)
+    pageLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    New("Frame", {
+        Name = "TopSpacer",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 12),
+        LayoutOrder = 0,
+        Parent = page,
+    })
     local columns = New("Frame", {
         Name = "Columns",
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 0),
+        LayoutOrder = 1,
+        Size = UDim2.new(1, -24, 0, 0),
         AutomaticSize = Enum.AutomaticSize.Y,
+        Parent = page,
+    })
+    New("Frame", {
+        Name = "BottomSpacer",
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 16),
+        LayoutOrder = 2,
         Parent = page,
     })
     local colLayout = List(columns, 12, Enum.FillDirection.Horizontal)
@@ -2222,19 +2253,32 @@ function Window:AddTab(name, icon)
     tab.Left, tab.Right = MakeColumn(1), MakeColumn(2)
     tab.Page = page
 
-    -- Layout responsivo: empilha colunas quando a página é estreita
-    local stacked = false
-    local function Relayout()
-        local narrow = Unscale(page.AbsoluteSize.X) < 440
-        if narrow == stacked then return end
-        stacked = narrow
-        colLayout.FillDirection = narrow and Enum.FillDirection.Vertical or Enum.FillDirection.Horizontal
-        local sz = narrow and UDim2.new(1, 0, 0, 0) or UDim2.new(0.5, -6, 0, 0)
-        tab.Left.Size = sz
-        tab.Right.Size = sz
+    -- Layout responsivo: colunas vazias são escondidas, a outra ocupa 100%;
+    -- com as duas preenchidas dividem 50/50; em página estreita empilham.
+    local function CountVisible(col)
+        local n = 0
+        for _, c in ipairs(col:GetChildren()) do
+            if c:IsA("GuiObject") and c.Visible then n = n + 1 end
+        end
+        return n
     end
-    page:GetPropertyChangedSignal("AbsoluteSize"):Connect(Relayout)
-    task.defer(Relayout)
+    function tab:UpdateColumnSizes()
+        local l, r = CountVisible(self.Left), CountVisible(self.Right)
+        local narrow = Unscale(page.AbsoluteSize.X) < 440
+        colLayout.FillDirection = narrow and Enum.FillDirection.Vertical or Enum.FillDirection.Horizontal
+        self.Left.Visible = l > 0 or r == 0
+        self.Right.Visible = r > 0
+        local sz
+        if narrow or l == 0 or r == 0 then
+            sz = UDim2.new(1, 0, 0, 0)
+        else
+            sz = UDim2.new(0.5, -6, 0, 0)
+        end
+        self.Left.Size = sz
+        self.Right.Size = sz
+    end
+    page:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() tab:UpdateColumnSizes() end)
+    task.defer(function() tab:UpdateColumnSizes() end)
 
     table.insert(self.Tabs, tab)
     if #self.Tabs == 1 then self:SelectTab(tab) end
